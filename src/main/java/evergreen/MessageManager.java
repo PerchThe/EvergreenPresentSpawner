@@ -2,7 +2,6 @@ package evergreen;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -83,7 +82,7 @@ public class MessageManager {
         }
 
         String combined = translateHexColorCodes(prefix + raw);
-        String translated = ChatColor.translateAlternateColorCodes('&', combined);
+        String translated = combined.replace('&', '§');
         return LegacyComponentSerializer.legacySection().deserialize(translated);
     }
 
@@ -93,11 +92,11 @@ public class MessageManager {
         }
         String raw = messageConfig.getString(key, "&cMissing message key: " + key + "&r");
         String combined = translateHexColorCodes(raw);
-        String translated = ChatColor.translateAlternateColorCodes('&', combined);
+        String translated = combined.replace('&', '§');
         return LegacyComponentSerializer.legacySection().deserialize(translated);
     }
 
-    // Translates &#rrggbb into Bungee/Bukkit section-symbol hex format (§x§r§r§g§g§b§b)
+    // Translates &#rrggbb into legacy section-symbol hex format (§x§r§r§g§g§b§b)
     private String translateHexColorCodes(String message) {
         Matcher matcher = HEX_PATTERN.matcher(message);
         StringBuilder builder = new StringBuilder();

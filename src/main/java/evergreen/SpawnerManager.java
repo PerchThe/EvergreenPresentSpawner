@@ -7,6 +7,8 @@ import eu.decentsoftware.holograms.api.holograms.Hologram;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Waterlogged;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
@@ -15,12 +17,7 @@ import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 
@@ -96,34 +93,56 @@ public class SpawnerManager {
             int minZ = Math.min(z1, z2);
             int maxZ = Math.max(z1, z2);
 
-            int targetX = ThreadLocalRandom.current().nextInt(minX, maxX + 1);
-            int targetZ = ThreadLocalRandom.current().nextInt(minZ, maxZ + 1);
-
-            int rawY = world.getHighestBlockYAt(targetX, targetZ);
-            Block topBlock = world.getBlockAt(targetX, rawY, targetZ);
-
-            while (rawY > world.getMinHeight() && (!topBlock.getType().isSolid() || topBlock.isPassable())) {
-                rawY--;
-                topBlock = world.getBlockAt(targetX, rawY, targetZ);
-            }
-
-            int targetY = rawY + 1;
-
             boolean aboveSeaLevelOnly = plugin.getConfig().getBoolean("restrictions.above-sea-level-only", true);
             int minYLevel = plugin.getConfig().getInt("restrictions.min-y-level", 63);
+            boolean requireOpenSky = plugin.getConfig().getBoolean("restrictions.require-open-sky", true);
+            int maxAttempts = Math.max(1, plugin.getConfig().getInt("restrictions.max-spawn-attempts", 25));
+            Set<Material> blacklistedMaterials = loadBlacklistedMaterials();
 
-            if (aboveSeaLevelOnly && targetY < minYLevel) {
-                targetY = minYLevel;
+            Location spawnLocation = null;
+
+            for (int attempt = 0; attempt < maxAttempts; attempt++) {
+                int candidateX = ThreadLocalRandom.current().nextInt(minX, maxX + 1);
+                int candidateZ = ThreadLocalRandom.current().nextInt(minZ, maxZ + 1);
+
+                int rawY = world.getHighestBlockYAt(candidateX, candidateZ);
+                Block topBlock = world.getBlockAt(candidateX, rawY, candidateZ);
+
+                while (rawY > world.getMinHeight() && (!topBlock.getType().isSolid() || topBlock.isPassable())) {
+                    rawY--;
+                    topBlock = world.getBlockAt(candidateX, rawY, candidateZ);
+                }
+
+                int targetY = rawY + 1;
+                if (aboveSeaLevelOnly && targetY < minYLevel) {
+                    targetY = minYLevel;
+                }
+
+                Block surfaceBlock = world.getBlockAt(candidateX, targetY - 1, candidateZ);
+                Block spawnBlock = world.getBlockAt(candidateX, targetY, candidateZ);
+
+                if (isBlacklisted(surfaceBlock, blacklistedMaterials) || isBlacklisted(spawnBlock, blacklistedMaterials)) {
+                    continue;
+                }
+
+                if (requireOpenSky && !hasOpenSky(world, candidateX, targetY + 1, candidateZ, blacklistedMaterials)) {
+                    continue;
+                }
+
+                spawnLocation = new Location(world, candidateX + 0.5, targetY, candidateZ + 0.5);
+                break;
             }
 
-            // Flush with block surface coordinates
-            Location spawnLocation = new Location(world, targetX + 0.5, targetY, targetZ + 0.5);
+            if (spawnLocation == null) {
+                plugin.getLogger().warning("[SpawnerManager] Could not find a valid spawn location in region '" + selectedKey + "' after " + maxAttempts + " attempts.");
+                return;
+            }
 
-            // Unique ID string for DecentHolograms instance
+            final Location finalSpawnLocation = spawnLocation;
             String hologramId = "evergreen_" + UUID.randomUUID().toString().substring(0, 8);
-            createHologram(hologramId, spawnLocation);
+            createHologram(hologramId, finalSpawnLocation);
 
-            world.spawn(spawnLocation, ArmorStand.class, armorStand -> {
+            world.spawn(finalSpawnLocation, ArmorStand.class, armorStand -> {
                 armorStand.setVisible(false);
                 armorStand.setSmall(true);
                 armorStand.setMarker(false);
@@ -135,19 +154,16 @@ public class SpawnerManager {
                     armorStand.getEquipment().setHelmet(presentHead);
                 }
 
-                // Store present tag and hologram reference ID in PDC for cleanup when claimed
                 armorStand.getPersistentDataContainer().set(plugin.getPresentKey(), PersistentDataType.BYTE, (byte) 1);
                 NamespacedKey holoKey = new NamespacedKey(plugin, "hologram_id");
                 armorStand.getPersistentDataContainer().set(holoKey, PersistentDataType.STRING, hologramId);
 
-                // Decay Timer Implementation
                 boolean decayEnabled = plugin.getConfig().getBoolean("decay-timer.enabled", true);
                 long decaySeconds = plugin.getConfig().getLong("decay-timer.seconds", 1800);
 
                 if (decayEnabled && decaySeconds > 0) {
                     Bukkit.getScheduler().runTaskLater(plugin, () -> {
                         if (armorStand.isValid() && !armorStand.isDead()) {
-                            // Remove DecentHolograms instance on decay
                             DHAPI.removeHologram(hologramId);
                             armorStand.remove();
 
@@ -160,7 +176,6 @@ public class SpawnerManager {
                             }
 
                             plugin.getLogger().info("[SpawnerManager] Present in region " + selectedKey + " has decayed due to inactivity.");
-
                             spawnPresent();
                         }
                     }, decaySeconds * 20L);
@@ -169,13 +184,12 @@ public class SpawnerManager {
 
             plugin.getLogger().info("[SpawnerManager] Present successfully spawned! Region: " + selectedKey +
                     " | World: " + world.getName() +
-                    " | X: " + spawnLocation.getBlockX() +
-                    " | Y: " + spawnLocation.getBlockY() +
-                    " | Z: " + spawnLocation.getBlockZ());
+                    " | X: " + finalSpawnLocation.getBlockX() +
+                    " | Y: " + finalSpawnLocation.getBlockY() +
+                    " | Z: " + finalSpawnLocation.getBlockZ());
 
             Map<String, String> placeholders = new HashMap<>();
             placeholders.put("region", selectedKey);
-
             Component announcement = plugin.getMessageManager().getMessage("spawn-announcement", placeholders);
 
             for (Player player : world.getPlayers()) {
@@ -185,6 +199,57 @@ public class SpawnerManager {
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "[SpawnerManager] An unexpected error occurred while spawning a present!", e);
         }
+    }
+
+    private Set<Material> loadBlacklistedMaterials() {
+        List<String> configured = plugin.getConfig().getStringList("restrictions.blacklisted-blocks");
+        if (configured.isEmpty()) {
+            return Collections.emptySet();
+        }
+
+        Set<Material> result = EnumSet.noneOf(Material.class);
+        for (String entry : configured) {
+            if (entry == null || entry.isBlank()) continue;
+            Material mat = Material.matchMaterial(entry.trim());
+            if (mat != null) {
+                result.add(mat);
+            } else {
+                plugin.getLogger().warning("[SpawnerManager] Unknown material '" + entry + "' in restrictions.blacklisted-blocks; ignoring.");
+            }
+        }
+        return result;
+    }
+
+    private boolean isBlacklisted(Block block, Set<Material> blacklistedMaterials) {
+        if (blacklistedMaterials.isEmpty() || block == null) {
+            return false;
+        }
+
+        if (block.isLiquid() && blacklistedMaterials.contains(block.getType())) {
+            return true;
+        }
+
+        if (blacklistedMaterials.contains(block.getType())) {
+            return true;
+        }
+
+        BlockData data = block.getBlockData();
+        if (data instanceof Waterlogged waterlogged && waterlogged.isWaterlogged() && blacklistedMaterials.contains(Material.WATER)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    private boolean hasOpenSky(World world, int x, int startY, int z, Set<Material> blacklistedMaterials) {
+        int maxY = world.getMaxHeight() - 1;
+        for (int y = Math.max(world.getMinHeight(), startY); y <= maxY; y++) {
+            Block above = world.getBlockAt(x, y, z);
+            if (!above.isEmpty() && (!above.isPassable() || isBlacklisted(above, blacklistedMaterials))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void createHologram(String id, Location baseLocation) {
@@ -200,13 +265,9 @@ public class SpawnerManager {
         List<String> lines = new ArrayList<>();
         lines.add(holoText);
 
-        // Create the hologram instance at the target location
         Hologram hologram = DHAPI.createHologram(id, holoLoc, lines);
-
-        // Optional: If utilizing advanced scaling or custom metadata properties based on config scale,
-        // you can apply transformations here depending on your specific DecentHolograms feature set.
         if (hologram != null && scale != 1.0) {
-            plugin.getLogger().fine("[SpawnerManager] Applying custom scale " + scale + " to hologram " + id);
+            plugin.getLogger().fine("[SpawnerManager] Configured hologram scale " + scale + " for " + id);
         }
     }
 
