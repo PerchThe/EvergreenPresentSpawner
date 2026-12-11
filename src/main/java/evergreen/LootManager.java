@@ -8,6 +8,7 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.logging.Level;
@@ -77,8 +78,8 @@ public class LootManager {
             return;
         }
 
-        Map<String, String> commandsMap = new HashMap<>();
-        Map<String, Integer> weightsMap = new HashMap<>();
+        Map<String, String> commandsMap = new LinkedHashMap<>();
+        Map<String, Integer> weightsMap = new LinkedHashMap<>();
         int totalWeight = 0;
 
         for (String key : rewardsSec.getKeys(false)) {
@@ -107,18 +108,21 @@ public class LootManager {
 
         int selectedWeight = random.nextInt(totalWeight);
         int currentWeightSum = 0;
+        String chosenKey = null;
         String chosenCommand = null;
 
         for (String key : weightsMap.keySet()) {
             currentWeightSum += weightsMap.get(key);
             if (selectedWeight < currentWeightSum) {
+                chosenKey = key;
                 chosenCommand = commandsMap.get(key);
                 break;
             }
         }
 
-        if (chosenCommand != null) {
-            String finalCommand = chosenCommand.replace("%player%", player.getName());
+        if (chosenCommand != null && chosenKey != null) {
+            final String finalCommand = chosenCommand.replace("%player%", player.getName());
+            final String formattedReward = formatLootDisplayName(chosenKey);
 
             Bukkit.getScheduler().runTask(plugin, () -> {
                 try {
@@ -126,10 +130,38 @@ public class LootManager {
                     if (!success) {
                         plugin.getLogger().warning("[LootManager] Command execution returned false: '" + finalCommand + "'");
                     }
+
+                    if (player.isOnline()) {
+                        Map<String, String> placeholders = new HashMap<>();
+                        placeholders.put("item", formattedReward);
+                        player.sendMessage(plugin.getMessageManager().getMessage("present-claimed-reward", placeholders));
+                    }
                 } catch (Exception e) {
                     plugin.getLogger().log(Level.SEVERE, "[LootManager] Exception occurred while executing reward command: '" + finalCommand + "'", e);
                 }
             });
         }
+    }
+
+    private String formatLootDisplayName(String key) {
+        if (key == null || key.isBlank()) {
+            return "Unknown Reward";
+        }
+
+        String[] parts = key.trim().split("_+");
+        StringBuilder formatted = new StringBuilder();
+
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            if (!formatted.isEmpty()) {
+                formatted.append(' ');
+            }
+            formatted.append(Character.toUpperCase(part.charAt(0)));
+            if (part.length() > 1) {
+                formatted.append(part.substring(1).toLowerCase());
+            }
+        }
+
+        return formatted.toString();
     }
 }

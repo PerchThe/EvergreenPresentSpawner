@@ -11,9 +11,11 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Waterlogged;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -24,11 +26,13 @@ import java.util.logging.Level;
 public class SpawnerManager {
 
     private final EvergreenPresentSpawner plugin;
+    private final NamespacedKey hologramKey;
     private BukkitTask currentTask;
     private final Random random = new Random();
 
     public SpawnerManager(EvergreenPresentSpawner plugin) {
         this.plugin = plugin;
+        this.hologramKey = new NamespacedKey(plugin, "hologram_id");
     }
 
     public void startSpawnTimer() {
@@ -97,9 +101,11 @@ public class SpawnerManager {
             int minYLevel = plugin.getConfig().getInt("restrictions.min-y-level", 63);
             boolean requireOpenSky = plugin.getConfig().getBoolean("restrictions.require-open-sky", true);
             int maxAttempts = Math.max(1, plugin.getConfig().getInt("restrictions.max-spawn-attempts", 25));
+            double presentYOffset = plugin.getConfig().getDouble("present.y-offset", -0.65);
             Set<Material> blacklistedMaterials = loadBlacklistedMaterials();
 
-            Location spawnLocation = null;
+            Location surfaceLocation = null;
+            Location entitySpawnLocation = null;
 
             for (int attempt = 0; attempt < maxAttempts; attempt++) {
                 int candidateX = ThreadLocalRandom.current().nextInt(minX, maxX + 1);
@@ -129,20 +135,22 @@ public class SpawnerManager {
                     continue;
                 }
 
-                spawnLocation = new Location(world, candidateX + 0.5, targetY, candidateZ + 0.5);
+                surfaceLocation = new Location(world, candidateX + 0.5, targetY, candidateZ + 0.5);
+                entitySpawnLocation = new Location(world, candidateX + 0.5, targetY + presentYOffset, candidateZ + 0.5);
                 break;
             }
 
-            if (spawnLocation == null) {
+            if (entitySpawnLocation == null || surfaceLocation == null) {
                 plugin.getLogger().warning("[SpawnerManager] Could not find a valid spawn location in region '" + selectedKey + "' after " + maxAttempts + " attempts.");
                 return;
             }
 
-            final Location finalSpawnLocation = spawnLocation;
+            final Location finalEntityLocation = entitySpawnLocation;
+            final Location finalSurfaceLocation = surfaceLocation;
             String hologramId = "evergreen_" + UUID.randomUUID().toString().substring(0, 8);
-            createHologram(hologramId, finalSpawnLocation);
+            createHologram(hologramId, finalSurfaceLocation);
 
-            world.spawn(finalSpawnLocation, ArmorStand.class, armorStand -> {
+            world.spawn(finalEntityLocation, ArmorStand.class, armorStand -> {
                 armorStand.setVisible(false);
                 armorStand.setSmall(true);
                 armorStand.setMarker(false);
@@ -155,8 +163,7 @@ public class SpawnerManager {
                 }
 
                 armorStand.getPersistentDataContainer().set(plugin.getPresentKey(), PersistentDataType.BYTE, (byte) 1);
-                NamespacedKey holoKey = new NamespacedKey(plugin, "hologram_id");
-                armorStand.getPersistentDataContainer().set(holoKey, PersistentDataType.STRING, hologramId);
+                armorStand.getPersistentDataContainer().set(hologramKey, PersistentDataType.STRING, hologramId);
 
                 boolean decayEnabled = plugin.getConfig().getBoolean("decay-timer.enabled", true);
                 long decaySeconds = plugin.getConfig().getLong("decay-timer.seconds", 1800);
@@ -184,9 +191,9 @@ public class SpawnerManager {
 
             plugin.getLogger().info("[SpawnerManager] Present successfully spawned! Region: " + selectedKey +
                     " | World: " + world.getName() +
-                    " | X: " + finalSpawnLocation.getBlockX() +
-                    " | Y: " + finalSpawnLocation.getBlockY() +
-                    " | Z: " + finalSpawnLocation.getBlockZ());
+                    " | X: " + finalSurfaceLocation.getBlockX() +
+                    " | Y: " + finalSurfaceLocation.getBlockY() +
+                    " | Z: " + finalSurfaceLocation.getBlockZ());
 
             Map<String, String> placeholders = new HashMap<>();
             placeholders.put("region", selectedKey);
@@ -199,6 +206,32 @@ public class SpawnerManager {
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "[SpawnerManager] An unexpected error occurred while spawning a present!", e);
         }
+    }
+
+    /**
+     * Removes all currently loaded present entities and their associated holograms across all worlds.
+     *
+     * @return the number of presents cleared
+     */
+    public int clearAllPresents() {
+        int clearedCount = 0;
+
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : world.getEntities()) {
+                PersistentDataContainer pdc = entity.getPersistentDataContainer();
+                if (pdc.has(plugin.getPresentKey(), PersistentDataType.BYTE)) {
+                    String holoId = pdc.get(hologramKey, PersistentDataType.STRING);
+                    if (holoId != null && !holoId.isEmpty()) {
+                        DHAPI.removeHologram(holoId);
+                    }
+                    entity.remove();
+                    clearedCount++;
+                }
+            }
+        }
+
+        plugin.getLogger().info("[SpawnerManager] Cleared " + clearedCount + " loaded present(s).");
+        return clearedCount;
     }
 
     private Set<Material> loadBlacklistedMaterials() {

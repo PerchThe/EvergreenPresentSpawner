@@ -1,6 +1,5 @@
 package evergreen;
 
-import net.kyori.adventure.text.Component;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -36,6 +35,7 @@ public class EvergreenCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(msg.getRawMessage("command-header"));
             sender.sendMessage(msg.getRawMessage("command-settime-usage"));
             sender.sendMessage(msg.getRawMessage("command-spawn-usage"));
+            sender.sendMessage(msg.getRawMessage("command-clear-usage"));
             sender.sendMessage(msg.getRawMessage("command-reload-usage"));
             return true;
         }
@@ -52,6 +52,11 @@ public class EvergreenCommand implements CommandExecutor, TabCompleter {
                     long min = Long.parseLong(args[1]);
                     long max = Long.parseLong(args[2]);
 
+                    if (min < 0 || max < 0) {
+                        sender.sendMessage(msg.getMessage("command-settime-number-error"));
+                        return true;
+                    }
+
                     if (min > max) {
                         sender.sendMessage(msg.getMessage("command-settime-range-error"));
                         return true;
@@ -61,8 +66,7 @@ public class EvergreenCommand implements CommandExecutor, TabCompleter {
                     plugin.getConfig().set("spawn-timer.max-seconds", max);
                     plugin.saveConfig();
 
-                    plugin.getSpawnerManager().cancelTimer();
-                    plugin.getSpawnerManager().startSpawnTimer();
+                    plugin.getSpawnerManager().restartSpawnTimer();
 
                     Map<String, String> placeholders = new HashMap<>();
                     placeholders.put("min", String.valueOf(min));
@@ -77,6 +81,13 @@ public class EvergreenCommand implements CommandExecutor, TabCompleter {
             case "spawn":
                 plugin.getSpawnerManager().spawnPresent();
                 sender.sendMessage(msg.getMessage("command-spawn-success"));
+                break;
+
+            case "clear":
+                int cleared = plugin.getSpawnerManager().clearAllPresents();
+                Map<String, String> clearPlaceholders = new HashMap<>();
+                clearPlaceholders.put("count", String.valueOf(cleared));
+                sender.sendMessage(msg.getMessage("command-clear-success", clearPlaceholders));
                 break;
 
             case "reload":
@@ -105,7 +116,7 @@ public class EvergreenCommand implements CommandExecutor, TabCompleter {
         List<String> completions = new ArrayList<>();
 
         if (args.length == 1) {
-            List<String> subcommands = Arrays.asList("settime", "spawn", "reload");
+            List<String> subcommands = Arrays.asList("settime", "spawn", "clear", "reload");
             String input = args[0].toLowerCase();
             for (String sub : subcommands) {
                 if (sub.startsWith(input)) {
