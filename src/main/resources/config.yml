@@ -38,3 +38,19 @@ hologram:
 restrictions:
   above-sea-level-only: true
   min-y-level: 63
+  require-open-sky: true
+  max-spawn-attempts: 25
+  blacklisted-blocks:
+    - WATER
+    - LAVA
+    - MAGMA_BLOCK
+    - OAK_LEAVES
+    - SPRUCE_LEAVES
+    - BIRCH_LEAVES
+    - JUNGLE_LEAVES
+    - ACACIA_LEAVES
+    - DARK_OAK_LEAVES
+    - MANGROVE_LEAVES
+    - CHERRY_LEAVES
+    - AZALEA_LEAVES
+    - FLOWERING_AZALEA_LEAVES
