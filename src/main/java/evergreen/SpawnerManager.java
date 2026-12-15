@@ -178,7 +178,7 @@ public class SpawnerManager {
                             decayPlaceholders.put("region", selectedKey);
                             Component decayMessage = plugin.getMessageManager().getMessage("decay-announcement", decayPlaceholders);
 
-                            for (Player player : world.getPlayers()) {
+                            for (Player player : Bukkit.getOnlinePlayers()) {
                                 player.sendMessage(decayMessage);
                             }
 
@@ -199,7 +199,7 @@ public class SpawnerManager {
             placeholders.put("region", selectedKey);
             Component announcement = plugin.getMessageManager().getMessage("spawn-announcement", placeholders);
 
-            for (Player player : world.getPlayers()) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
                 player.sendMessage(announcement);
             }
 
