@@ -21,3 +21,4 @@ command-settime-success: "&aSuccessfully updated spawn timer range to &e%min%&as
 command-spawn-success: "&aForced a present spawn cycle!"
 command-reload-success: "&aEvergreenPresentSpawner configuration, loot tables, and messages reloaded!"
 command-unknown: "&cUnknown subcommand. Type /evergreenpresentspawner for help."
+all-presents-found: "&r\n&c&l» &#48ab76All hidden presents have been found! &fThanks for hunting!\n&r"
