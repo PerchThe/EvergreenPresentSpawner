@@ -94,6 +94,7 @@ public class EvergreenCommand implements CommandExecutor, TabCompleter {
                 plugin.reloadConfig();
                 plugin.getLootManager().reloadLootTable();
                 plugin.getMessageManager().reloadMessages();
+                plugin.getSpawnerManager().reconcileHologramsOnReload();
                 plugin.getSpawnerManager().restartSpawnTimer();
 
                 sender.sendMessage(msg.getMessage("command-reload-success"));

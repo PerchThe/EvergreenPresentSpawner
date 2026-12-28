@@ -6,6 +6,9 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.regex.Matcher;
@@ -42,6 +45,7 @@ public class MessageManager {
             }
 
             messageConfig = YamlConfiguration.loadConfiguration(messageFile);
+            applyDefaults(messageConfig);
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "[MessageManager] Failed to load messages.yml!", e);
         }
@@ -56,10 +60,23 @@ public class MessageManager {
                 createMessagesFile();
             } else {
                 messageConfig = YamlConfiguration.loadConfiguration(messageFile);
+                applyDefaults(messageConfig);
                 plugin.getLogger().info("[MessageManager] Reloaded messages.yml successfully.");
             }
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "[MessageManager] Failed to reload messages.yml!", e);
+        }
+    }
+
+    private void applyDefaults(FileConfiguration config) {
+        try (InputStream defaultStream = plugin.getResource("messages.yml")) {
+            if (defaultStream != null) {
+                YamlConfiguration defaultConfig = YamlConfiguration.loadConfiguration(
+                        new InputStreamReader(defaultStream, StandardCharsets.UTF_8));
+                config.setDefaults(defaultConfig);
+            }
+        } catch (Exception e) {
+            plugin.getLogger().log(Level.WARNING, "[MessageManager] Failed to apply default messages.yml fallback.", e);
         }
     }
 

@@ -30,6 +30,7 @@ public final class EvergreenPresentSpawner extends JavaPlugin {
             getLogger().severe("Failed to register /evergreenpresentspawner command! Check your plugin.yml declarations.");
         }
 
+        spawnerManager.initialize();
         spawnerManager.startSpawnTimer();
         getLogger().info("EvergreenPresentSpawner has been enabled!");
     }
@@ -37,7 +38,7 @@ public final class EvergreenPresentSpawner extends JavaPlugin {
     @Override
     public void onDisable() {
         if (spawnerManager != null) {
-            spawnerManager.cancelTimer();
+            spawnerManager.shutdown();
         }
         getLogger().info("EvergreenPresentSpawner has been disabled.");
     }

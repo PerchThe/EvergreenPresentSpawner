@@ -4,13 +4,14 @@ main: evergreen.EvergreenPresentSpawner
 api-version: '26.3'
 authors: [Beanut]
 description: Modular present spawner and loot table plugin.
+softdepend: [DecentHolograms]
 
 commands:
   evergreenpresentspawner:
     description: Admin commands for EvergreenPresentSpawner
     aliases: [evgps]
     permission: evergreenpresentspawner.admin
-    usage: /evergreenpresentspawner [settime|spawn|reload]
+    usage: /evergreenpresentspawner [settime|spawn|clear|reload]
 
 permissions:
   evergreenpresentspawner.admin:

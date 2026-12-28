@@ -21,12 +21,7 @@ dependencies {
     compileOnly(fileTree(mapOf("dir" to "deps", "include" to listOf("*.jar"))))
 }
 
-java {
-    toolchain {
-        languageVersion.set(JavaLanguageVersion.of(17))
-    }
-}
-
 tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
+    options.release.set(17)
 }

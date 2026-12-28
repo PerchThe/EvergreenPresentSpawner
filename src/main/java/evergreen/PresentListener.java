@@ -1,19 +1,20 @@
 package evergreen;
 
-import eu.decentsoftware.holograms.api.DHAPI;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
-import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.util.Arrays;
 import java.util.UUID;
 
 public class PresentListener implements Listener {
@@ -30,7 +31,7 @@ public class PresentListener implements Listener {
     @EventHandler
     public void onInteractEntity(PlayerInteractAtEntityEvent event) {
         Entity entity = event.getRightClicked();
-        if (!entity.isValid()) {
+        if (!entity.isValid() || entity.isDead()) {
             return;
         }
 
@@ -41,15 +42,21 @@ public class PresentListener implements Listener {
             event.setCancelled(true);
             Player player = event.getPlayer();
 
-            // 1. Remove the associated DecentHolograms hologram if present
             String hologramId = pdc.get(hologramKey, PersistentDataType.STRING);
-            if (hologramId != null && !hologramId.isEmpty()) {
-                DHAPI.removeHologram(hologramId);
+            UUID removedId = entity.getUniqueId();
+
+            // If this present was already decayed/cleared while unloaded, remove silently without rewarding
+            if (plugin.getSpawnerManager().isPendingRemoval(removedId)) {
+                entity.remove();
+                plugin.getSpawnerManager().onPresentClaimed(removedId, hologramId);
+                return;
             }
 
-            // 2. Remove the present entity
-            UUID removedId = entity.getUniqueId();
+            // 1. Remove the present entity first so duplicate hand events cannot double-claim
             entity.remove();
+
+            // 2. Unregister from persistent registry, cancel decay task, and remove hologram
+            plugin.getSpawnerManager().onPresentClaimed(removedId, hologramId);
 
             // 3. Global found announcement
             Component announcement = Component.text(player.getName(), NamedTextColor.GOLD)
@@ -59,10 +66,10 @@ public class PresentListener implements Listener {
             // 4. Distribute rewards
             plugin.getLootManager().distributeLoot(player);
 
-            // 5. Broadcast when all loaded presents have been found
-            if (countRemainingPresents(removedId) == 0) {
+            // 5. Broadcast ONLY when ALL tracked presents (loaded AND unloaded) have been found
+            if (plugin.getSpawnerManager().countRemainingPresents(removedId) == 0) {
                 Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                    if (countRemainingPresents(null) == 0) {
+                    if (plugin.getSpawnerManager().countRemainingPresents(null) == 0) {
                         long now = System.currentTimeMillis();
                         if (now - lastAllFoundBroadcastMs >= 1000L) {
                             lastAllFoundBroadcastMs = now;
@@ -74,18 +81,15 @@ public class PresentListener implements Listener {
         }
     }
 
-    private int countRemainingPresents(UUID excludeId) {
-        int remaining = 0;
-        NamespacedKey key = plugin.getPresentKey();
-        for (World world : Bukkit.getWorlds()) {
-            for (Entity other : world.getEntities()) {
-                if (!other.isValid()) continue;
-                if (excludeId != null && excludeId.equals(other.getUniqueId())) continue;
-                if (other.getPersistentDataContainer().has(key, PersistentDataType.BYTE)) {
-                    remaining++;
-                }
-            }
+    @EventHandler
+    public void onEntitiesLoad(EntitiesLoadEvent event) {
+        plugin.getSpawnerManager().handleLoadedEntities(event.getEntities());
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        if (event.getChunk().isEntitiesLoaded()) {
+            plugin.getSpawnerManager().handleLoadedEntities(Arrays.asList(event.getChunk().getEntities()));
         }
-        return remaining;
     }
 }
